@@ -45,3 +45,53 @@ export function estimateLeanMassKg(weightKg: number, bodyFatPercent: number | nu
   if (bodyFatPercent === null) return null;
   return Math.round(weightKg * (1 - bodyFatPercent / 100) * 10) / 10;
 }
+
+// Fila de `measurements` con lo mínimo que necesitan los helpers de abajo
+// (tipado estructural: este archivo no importa nada en runtime para que los
+// tests de Node lo puedan cargar directo).
+export interface BodyCompositionRow {
+  weight_kg: number | null;
+  height_cm: number | null;
+  waist_cm: number | null;
+  hip_cm: number | null;
+  neck_cm: number | null;
+  body_fat_percent?: number | null;
+  fat_free_mass_kg?: number | null;
+}
+
+export interface BodyCompositionValue {
+  value: number;
+  // true = medido por bioimpedancia (InBody); false = estimado.
+  measured: boolean;
+}
+
+// % de grasa a mostrar para una fila: el medido por InBody si existe, si no
+// la estimación Navy por circunferencias. Nunca mezcla: si hay medido, la
+// estimación se ignora aunque también se pueda calcular.
+export function bodyFatPercentFor(
+  row: BodyCompositionRow,
+  sex: 'femenino' | 'masculino' | null
+): BodyCompositionValue | null {
+  if (typeof row.body_fat_percent === 'number') return { value: row.body_fat_percent, measured: true };
+  const estimated = estimateBodyFatPercent({
+    sex,
+    neckCm: row.neck_cm,
+    waistCm: row.waist_cm,
+    hipCm: row.hip_cm,
+    heightCm: row.height_cm,
+  });
+  return estimated === null ? null : { value: estimated, measured: false };
+}
+
+// Masa magra: la masa libre de grasa del InBody si existe; si no, peso ×
+// (1 − %grasa) con el % de grasa que haya (medido o estimado).
+export function leanMassKgFor(
+  row: BodyCompositionRow,
+  sex: 'femenino' | 'masculino' | null
+): BodyCompositionValue | null {
+  if (typeof row.fat_free_mass_kg === 'number') return { value: row.fat_free_mass_kg, measured: true };
+  if (row.weight_kg === null) return null;
+  const fat = bodyFatPercentFor(row, sex);
+  const lean = estimateLeanMassKg(row.weight_kg, fat?.value ?? null);
+  return lean === null ? null : { value: lean, measured: fat!.measured };
+}
