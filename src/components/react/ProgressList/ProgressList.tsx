@@ -3,7 +3,7 @@ import { supabase } from '../../../lib/supabase';
 import { getWorkoutsForCurrentUser, getSetsForWorkout, getSessionsForWorkout } from '../../../lib/workouts';
 import { getMyMeasurements } from '../../../lib/measurements';
 import { getMyProfile } from '../../../lib/profile';
-import { bodyFatPercentFor, leanMassKgFor } from '../../../lib/bodyComposition';
+import { bodyFatPercentFor, latestDated, leanMassKgFor } from '../../../lib/bodyComposition';
 import {
   calculatePRs,
   groupPRsByMuscle,
@@ -174,7 +174,6 @@ export default function ProgressList({
     : [];
   const cardioGroupsForSelected = groupCardioPRsByDiscipline(cardioPrsForSelected, activities);
 
-  const latestMeasurement = measurements.length > 0 ? measurements[measurements.length - 1] : null;
 
   useEffect(() => {
     if (selectedExerciseId === null && muscleGroups.length > 0) {
@@ -235,7 +234,11 @@ export default function ProgressList({
     kgToDisplay
   );
   const disciplineCount = disciplineSummaries.length;
-  const bodyFatPercent = latestMeasurement ? (bodyFatPercentFor(latestMeasurement, sex)?.value ?? null) : null;
+  // Último valor registrado de cada métrica (no solo de la fila más nueva:
+  // una medición manual de solo peso no debe esconder el % de grasa del
+  // último InBody).
+  const bodyFatPercent = latestDated(measurements, (m) => bodyFatPercentFor(m, sex)?.value)?.value ?? null;
+  const lastWeightKg = latestDated(measurements, (m) => m.weight_kg)?.value ?? null;
 
   const weightTrendResult = weightTrend(measurements);
   const weightTrendKg = weightTrendResult?.deltaKg ?? null;
@@ -271,7 +274,7 @@ export default function ProgressList({
     medidas: (
       <>
         <MeasurementsSummary
-          latest={latestMeasurement}
+          measurements={measurements}
           sex={sex}
           selected={selectedMeasurement}
           onSelect={setSelectedMeasurement}
@@ -389,7 +392,7 @@ export default function ProgressList({
       <ProgressSummaryStrip
         daysTrained={adherence.daysTrained}
         daysElapsed={adherence.daysElapsed}
-        lastWeightKg={latestMeasurement?.weight_kg ?? null}
+        lastWeightKg={lastWeightKg}
         weightUnit={weightUnit}
         kgToDisplay={kgToDisplay}
         recentPRLabel={recentPR ? `${recentPR.label} — ${recentPR.display}` : null}

@@ -35,6 +35,10 @@ export interface InBodyParseResult {
   // Métricas que no venían en el PDF y se calcularon a partir de otras
   // (ej. masa libre de grasa = peso − masa grasa). La UI las marca.
   derived: InBodyMetricKey[];
+  // Mediciones anteriores que la propia hoja trae en su sección "Historial
+  // de Composición Corporal" (peso, músculo esquelético, % grasa), sin la
+  // de `date`. Ordenadas de la más vieja a la más nueva.
+  history: { date: string; values: InBodyValues }[];
 }
 
 interface MetricSpec {
@@ -315,10 +319,7 @@ export function findTestDate(lines: string[]): string | null {
   return null;
 }
 
-// `lines`: el texto del PDF ya agrupado en renglones, de arriba hacia abajo
-// (ver `groupTextItemsIntoLines`). Para cada métrica gana el primer renglón
-// que tenga un valor plausible después de su etiqueta.
-export function parseInBodyLines(lines: string[]): InBodyParseResult {
+function labelValues(lines: string[]): InBodyValues {
   const values: InBodyValues = {};
   for (const rawLine of lines) {
     const line = normalizeText(rawLine);
@@ -330,25 +331,65 @@ export function parseInBodyLines(lines: string[]): InBodyParseResult {
       if (v !== null) values[hit.spec.key] = v;
     });
   }
+  return values;
+}
 
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+// Completa (sin pisar) métricas que se pueden calcular de otras. Muta
+// `values` y devuelve qué keys se calcularon.
+function deriveMissing(values: InBodyValues): InBodyMetricKey[] {
   const derived: InBodyMetricKey[] = [];
   const w = values.weight_kg;
   const bfm = values.body_fat_mass_kg;
   if (values.fat_free_mass_kg === undefined && w !== undefined && bfm !== undefined && bfm < w) {
-    values.fat_free_mass_kg = Math.round((w - bfm) * 10) / 10;
+    values.fat_free_mass_kg = round1(w - bfm);
     derived.push('fat_free_mass_kg');
   }
   if (values.body_fat_percent === undefined && w !== undefined && bfm !== undefined && bfm < w) {
-    values.body_fat_percent = Math.round((bfm / w) * 1000) / 10;
+    values.body_fat_percent = round1((bfm / w) * 100);
     derived.push('body_fat_percent');
   }
   if (values.bmi === undefined && w !== undefined && values.height_cm !== undefined) {
     const h = values.height_cm / 100;
-    values.bmi = Math.round((w / (h * h)) * 10) / 10;
+    values.bmi = round1(w / (h * h));
     derived.push('bmi');
   }
+  // Fórmula de Katch-McArdle — la misma que usa InBody para su "Basal
+  // Metabolic Rate" (370 + 21.6 × masa libre de grasa).
+  if (values.bmr_kcal === undefined && values.fat_free_mass_kg !== undefined) {
+    values.bmr_kcal = Math.round(370 + 21.6 * values.fat_free_mass_kg);
+    derived.push('bmr_kcal');
+  }
+  return derived;
+}
 
-  return { date: findTestDate(lines), values, derived };
+// `lines`: el texto del PDF ya agrupado en renglones, de arriba hacia abajo
+// (ver `groupTextItemsIntoLines`). Para cada métrica gana el primer renglón
+// que tenga un valor plausible después de su etiqueta. Sirve para hojas
+// cuyas etiquetas son texto (LookinBody, InBody 570/770 exportados).
+export function parseInBodyLines(lines: string[]): InBodyParseResult {
+  const values = labelValues(lines);
+  const derived = deriveMissing(values);
+  return { date: findTestDate(lines), values, derived, history: [] };
+}
+
+// Punto de entrada principal: combina la lectura por etiquetas con la
+// lectura por posición (`templateValues`), que cubre las hojas donde las
+// etiquetas son parte del dibujo de la plantilla y solo los números son
+// texto (ej. InBody 270). La lectura por etiquetas tiene prioridad.
+export function parseInBodyItems(items: PositionedText[]): InBodyParseResult {
+  const lines = groupTextItemsIntoLines(items);
+  const values = labelValues(lines);
+  const firstPage = items.filter((it) => it.page === 1);
+  const fromTemplate = templateValues(firstPage);
+  for (const key of Object.keys(fromTemplate) as InBodyMetricKey[]) {
+    if (values[key] === undefined) values[key] = fromTemplate[key];
+  }
+  const derived = deriveMissing(values);
+  const date = findTestDate(lines);
+  const history = templateHistory(firstPage).filter((h) => h.date !== date);
+  return { date, values, derived, history };
 }
 
 export interface PositionedText {
@@ -357,6 +398,8 @@ export interface PositionedText {
   y: number;
   width: number;
   page: number;
+  // Tamaño de fuente aproximado (pdf.js: escala de la matriz de transformación).
+  size?: number;
 }
 
 // pdf.js devuelve fragmentos de texto sueltos con coordenadas (y crece hacia
@@ -381,4 +424,192 @@ export function groupTextItemsIntoLines(items: PositionedText[], yTolerance = 3)
       .map((it) => it.str.trim())
       .join(' ')
   );
+}
+
+// ---------------------------------------------------------------------------
+// Lectura por posición (plantilla InBody: etiquetas dibujadas, números texto)
+// ---------------------------------------------------------------------------
+// Coordenadas de pdf.js: `y` crece hacia arriba, así que "debajo" = y menor.
+// Todo es relativo a anclas que SÍ son texto (unidades, escalas de barras,
+// "kcal") para tolerar distintos tamaños/márgenes de página.
+
+const NUMERIC_RE = /^-?\s*\d+(?:[.,]\d+)?$/;
+
+function numericValue(it: PositionedText): number | null {
+  const s = it.str.trim();
+  if (!NUMERIC_RE.test(s)) return null;
+  return Number(s.replace(/\s/g, '').replace(',', '.'));
+}
+
+const centerX = (it: PositionedText) => it.x + it.width / 2;
+const sizeOf = (it: PositionedText) => it.size ?? 10;
+
+interface TickRow {
+  y: number;
+  ticks: number[];
+  minX: number;
+  maxX: number;
+  items: Set<PositionedText>;
+}
+
+// Escalas de las barras: ≥8 números en el mismo renglón, crecientes de
+// izquierda a derecha.
+function findTickRows(items: PositionedText[]): TickRow[] {
+  const numeric = items.filter((it) => numericValue(it) !== null);
+  const rows: PositionedText[][] = [];
+  for (const it of [...numeric].sort((a, b) => b.y - a.y)) {
+    const row = rows.find((r) => Math.abs(r[0].y - it.y) <= 1.5);
+    if (row) row.push(it);
+    else rows.push([it]);
+  }
+  const result: TickRow[] = [];
+  for (const row of rows) {
+    if (row.length < 8) continue;
+    row.sort((a, b) => a.x - b.x);
+    const ticks = row.map((it) => numericValue(it)!);
+    if (!ticks.every((t, i) => i === 0 || t > ticks[i - 1])) continue;
+    result.push({
+      y: row[0].y,
+      ticks,
+      minX: row[0].x,
+      maxX: row[row.length - 1].x + row[row.length - 1].width,
+      items: new Set(row),
+    });
+  }
+  return result.sort((a, b) => b.y - a.y);
+}
+
+const startsWith = (ticks: number[], prefix: number[]) => prefix.every((p, i) => ticks[i] === p);
+
+function templateValues(items: PositionedText[]): InBodyValues {
+  const values: InBodyValues = {};
+  const tickRows = findTickRows(items);
+  const tickItems = new Set(tickRows.flatMap((r) => [...r.items]));
+  const candidates = items.filter((it) => !tickItems.has(it) && numericValue(it) !== null);
+
+  const put = (key: InBodyMetricKey, v: number | null | undefined) => {
+    const spec = METRICS.find((m) => m.key === key)!;
+    if (v === null || v === undefined || values[key] !== undefined) return;
+    if (v >= spec.min && v <= spec.max) values[key] = v;
+  };
+
+  // 1. Barras de "Análisis Músculo-Grasa" y "Análisis de Obesidad": el
+  //    valor es el número que queda justo debajo de su escala.
+  const valueBelow = (row: TickRow) =>
+    candidates
+      .filter((it) => it.y < row.y - 1 && it.y > row.y - 20 && it.x > row.minX - 10 && it.x < row.maxX + 30)
+      .sort((a, b) => b.y - a.y)[0];
+  tickRows.forEach((row, i) => {
+    const v = numericValue(valueBelow(row) ?? { str: '', x: 0, y: 0, width: 0, page: 1 });
+    if (startsWith(row.ticks, [55, 70, 85])) put('weight_kg', v);
+    else if (startsWith(row.ticks, [70, 80, 90])) put('skeletal_muscle_mass_kg', v);
+    else if (startsWith(row.ticks, [40, 60, 80])) put('body_fat_mass_kg', v);
+    else if (startsWith(row.ticks, [10, 15, 18.5])) {
+      put('bmi', v);
+      // La escala de % de grasa (distinta según sexo) es la que sigue a la del IMC.
+      const pbfRow = tickRows[i + 1];
+      if (pbfRow && row.y - pbfRow.y < 40) {
+        const pv = numericValue(valueBelow(pbfRow) ?? { str: '', x: 0, y: 0, width: 0, page: 1 });
+        put('body_fat_percent', pv);
+      }
+    }
+  });
+
+  // 2. Tabla "Análisis de Composición Corporal": columna de unidades que
+  //    arranca con (L) — agua, proteína, minerales, masa grasa, peso.
+  const lUnit = items.find((it) => it.str.trim() === '(L)');
+  if (lUnit) {
+    const units = items
+      .filter((it) => /^\((?:kg|lbs?|l)\)$/i.test(it.str.trim()) && Math.abs(it.x - lUnit.x) < 8 && it.y <= lUnit.y)
+      .sort((a, b) => b.y - a.y)
+      .slice(0, 5);
+    const keys: InBodyMetricKey[] = ['total_body_water_l', 'protein_kg', 'minerals_kg', 'body_fat_mass_kg', 'weight_kg'];
+    units.forEach((unit, i) => {
+      const valueItem = candidates
+        .filter((it) => it.x > unit.x && it.x < unit.x + 70 && Math.abs(it.y - unit.y) < 3)
+        .sort((a, b) => a.x - b.x)[0];
+      let v = valueItem ? numericValue(valueItem) : null;
+      if (v !== null && /lb/i.test(unit.str)) v = round1(v * LB_TO_KG);
+      put(keys[i], v);
+    });
+  }
+
+  // 3. Estatura del encabezado: "150cm".
+  for (const it of items) {
+    const m = it.str.trim().match(/^(\d{2,3}(?:[.,]\d)?)\s?cm$/i);
+    if (m) put('height_cm', Number(m[1].replace(',', '.')));
+  }
+
+  // 4. Puntaje InBody: el número con la fuente más grande de la hoja.
+  const biggest = [...candidates].sort((a, b) => sizeOf(b) - sizeOf(a))[0];
+  if (biggest && sizeOf(biggest) >= 14) put('inbody_score', numericValue(biggest));
+
+  // 5. Relación cintura-cadera: escala de 2 números (ej. "0.75 0.85") con el
+  //    valor debajo; el nivel de grasa visceral es el siguiente entero de esa
+  //    misma columna hacia abajo.
+  const small = candidates.filter((it) => {
+    const v = numericValue(it)!;
+    return v > 0.6 && v < 1.1 && sizeOf(it) < 8;
+  });
+  for (const a of small) {
+    const b = small.find((o) => o !== a && Math.abs(o.y - a.y) < 1 && o.x > a.x && o.x - a.x < 40);
+    if (!b) continue;
+    const whr = candidates
+      .filter((it) => it !== a && it !== b && sizeOf(it) >= 8 && it.y < a.y && it.y > a.y - 20 && Math.abs(it.x - a.x) < 120)
+      .sort((p, q) => q.y - p.y)[0];
+    if (!whr) continue;
+    put('waist_hip_ratio', numericValue(whr));
+    const visceral = candidates
+      .filter((it) => {
+        const v = numericValue(it)!;
+        return Number.isInteger(v) && it.y < whr.y - 5 && it.y > whr.y - 70 && Math.abs(centerX(it) - centerX(whr)) < 60;
+      })
+      .sort((p, q) => q.y - p.y)[0];
+    if (visceral) put('visceral_fat_level', numericValue(visceral));
+    break;
+  }
+
+  return values;
+}
+
+// "26.09.25." en el historial = año.mes.día con año de 2 dígitos.
+function shortDate(s: string): string | null {
+  const m = s.trim().match(/^(\d{2})\.(\d{2})\.(\d{2})\.?$/);
+  return m ? validDate(2000 + Number(m[1]), Number(m[2]), Number(m[3])) : null;
+}
+
+// Sección "Historial de Composición Corporal": filas (kg) peso, (kg) músculo
+// esquelético y (%) grasa; una columna por fecha, con la fecha abajo.
+function templateHistory(items: PositionedText[]): { date: string; values: InBodyValues }[] {
+  const dates = items
+    .map((it) => ({ it, date: shortDate(it.str) }))
+    .filter((d): d is { it: PositionedText; date: string } => d.date !== null);
+  if (dates.length === 0) return [];
+  const dateY = Math.max(...dates.map((d) => d.it.y));
+  const pctUnit = items
+    .filter((it) => it.str.trim() === '(%)' && it.y > dateY && it.y < dateY + 60)
+    .sort((a, b) => a.y - b.y)[0];
+  if (!pctUnit) return [];
+  const units = items
+    .filter((it) => /^\((?:kg|%)\)$/.test(it.str.trim()) && Math.abs(it.x - pctUnit.x) < 6 && it.y >= pctUnit.y && it.y < dateY + 150)
+    .sort((a, b) => b.y - a.y);
+  if (units.length !== 3) return [];
+  const keys: InBodyMetricKey[] = ['weight_kg', 'skeletal_muscle_mass_kg', 'body_fat_percent'];
+  const numbers = items.filter((it) => numericValue(it) !== null && sizeOf(it) >= 8);
+
+  return dates
+    .map(({ it: dateItem, date }) => {
+      const values: InBodyValues = {};
+      units.forEach((unit, i) => {
+        const v = numbers
+          .filter((n) => Math.abs(centerX(n) - centerX(dateItem)) < 15 && Math.abs(n.y - unit.y) < 12)
+          .sort((a, b) => Math.abs(a.y - unit.y) - Math.abs(b.y - unit.y))[0];
+        const spec = METRICS.find((m) => m.key === keys[i])!;
+        const num = v ? numericValue(v) : null;
+        if (num !== null && num >= spec.min && num <= spec.max) values[keys[i]] = num;
+      });
+      return { date, values };
+    })
+    .filter((h) => Object.keys(h.values).length > 0)
+    .sort((a, b) => a.date.localeCompare(b.date));
 }

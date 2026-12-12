@@ -207,6 +207,7 @@ export const es = {
       date: 'Fecha de la medición',
       invalidDate: 'Elegí una fecha válida.',
       derived: 'calculado',
+      historyTitle: 'Importar también las mediciones anteriores del historial de la hoja ({count})',
       save: 'Guardar medición',
       saving: 'Guardando...',
       saved: 'Medición InBody guardada. La ves en Progreso → Medidas corporales.',

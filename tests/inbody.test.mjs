@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseInBodyLines, groupTextItemsIntoLines, findTestDate } from '../src/lib/inbody.ts';
+import { parseInBodyLines, parseInBodyItems, groupTextItemsIntoLines, findTestDate } from '../src/lib/inbody.ts';
+import { INBODY_270_ITEMS } from './fixtures-inbody270.mjs';
 
 // Renglones tal como los arma groupTextItemsIntoLines a partir de un PDF con
 // el layout de una hoja InBody 570 (secciones, escalas de barras, rangos
@@ -88,7 +89,9 @@ test('hojas en libras se convierten a kg (masas) y estatura en ft/in a cm', () =
   // derivados cuando la hoja no los trae
   assert.equal(r.values.body_fat_percent, 24.4);
   assert.equal(r.values.bmi, 25.5);
-  assert.deepEqual(r.derived.sort(), ['bmi', 'body_fat_percent', 'fat_free_mass_kg']);
+  assert.deepEqual(r.derived.sort(), ['bmi', 'bmr_kcal', 'body_fat_percent', 'fat_free_mass_kg']);
+  // metabolismo basal con la fórmula de InBody: 370 + 21.6 × (76.2 − 18.6)
+  assert.equal(r.values.bmr_kcal, 1614);
 });
 
 test('valores fuera de rango plausible se ignoran (ticks, números de página)', () => {
@@ -97,7 +100,7 @@ test('valores fuera de rango plausible se ignoran (ticks, números de página)',
 
 test('PDF sin texto reconocible devuelve vacío', () => {
   const r = parseInBodyLines([]);
-  assert.deepEqual(r, { date: null, values: {}, derived: [] });
+  assert.deepEqual(r, { date: null, values: {}, derived: [], history: [] });
 });
 
 test('fechas: prefiere el renglón etiquetado y entiende mm/dd cuando el día > 12', () => {
@@ -115,4 +118,41 @@ test('groupTextItemsIntoLines agrupa por renglón y ordena de arriba a abajo, iz
     { str: '  ', x: 0, y: 0, width: 0, page: 1 },
   ]);
   assert.deepEqual(lines, ['Height 172cm', 'Weight 76.2', 'Page 2']);
+});
+
+test('InBody 270 (etiquetas dibujadas, solo números como texto): lee por posición', () => {
+  const r = parseInBodyItems(INBODY_270_ITEMS);
+  assert.equal(r.date, '2025-05-20');
+  assert.deepEqual(r.values, {
+    weight_kg: 70.1,
+    height_cm: 158,
+    skeletal_muscle_mass_kg: 24.1,
+    body_fat_mass_kg: 28,
+    body_fat_percent: 39.9,
+    bmi: 29.8,
+    total_body_water_l: 31.2,
+    protein_kg: 8.3,
+    minerals_kg: 2.91,
+    inbody_score: 68,
+    waist_hip_ratio: 0.94,
+    visceral_fat_level: 12,
+    // calculados
+    fat_free_mass_kg: 42.1,
+    bmr_kcal: 1279,
+  });
+  assert.deepEqual(r.derived, ['fat_free_mass_kg', 'bmr_kcal']);
+});
+
+test('InBody 270: extrae las mediciones anteriores del historial de la hoja', () => {
+  const r = parseInBodyItems(INBODY_270_ITEMS);
+  assert.deepEqual(r.history, [
+    { date: '2025-03-14', values: { weight_kg: 71.5, skeletal_muscle_mass_kg: 23.6, body_fat_percent: 41.2 } },
+  ]);
+});
+
+test('parseInBodyItems en una hoja con etiquetas de texto da lo mismo que parseInBodyLines', () => {
+  const items = EN_SHEET.map((str, i) => ({ str, x: 40, y: 800 - i * 15, width: 300, page: 1, size: 9 }));
+  const r = parseInBodyItems(items);
+  assert.deepEqual(r.values, EXPECTED);
+  assert.deepEqual(r.history, []);
 });

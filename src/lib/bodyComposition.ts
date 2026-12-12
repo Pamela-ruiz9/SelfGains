@@ -95,3 +95,24 @@ export function leanMassKgFor(
   const lean = estimateLeanMassKg(row.weight_kg, fat?.value ?? null);
   return lean === null ? null : { value: lean, measured: fat!.measured };
 }
+
+export interface DatedValue<V> {
+  value: V;
+  date: string;
+}
+
+// Último valor no nulo de cada fila según `pick`, recorriendo por fecha (no
+// asume orden de entrada). Así una medición manual de hoy que solo trae el
+// peso no "borra" las métricas de un InBody de hace dos semanas: cada
+// tarjeta muestra el último valor que exista de esa métrica.
+export function latestDated<R extends { date: string }, V>(
+  rows: R[],
+  pick: (row: R) => V | null | undefined
+): DatedValue<V> | null {
+  const sorted = [...rows].sort((a, b) => b.date.localeCompare(a.date));
+  for (const row of sorted) {
+    const v = pick(row);
+    if (v !== null && v !== undefined) return { value: v, date: row.date };
+  }
+  return null;
+}

@@ -1,11 +1,11 @@
 import type { PositionedText } from './inbody';
-import { groupTextItemsIntoLines } from './inbody';
 
-// Lee la capa de texto de un PDF en el navegador con pdf.js y la devuelve
-// agrupada en renglones visuales. pdf.js se carga con import dinámico (pesa
+// Lee la capa de texto de un PDF en el navegador con pdf.js y devuelve cada
+// fragmento con su posición y tamaño de fuente (el parser de InBody necesita
+// las posiciones: en algunas plantillas solo los números son texto). pdf.js se carga con import dinámico (pesa
 // ~1 MB entre librería y worker) para que solo lo descargue quien de verdad
 // importa un PDF, no todo el que abre Perfil.
-export async function extractPdfLines(file: File): Promise<string[]> {
+export async function extractPdfItems(file: File): Promise<PositionedText[]> {
   const pdfjs = await import('pdfjs-dist');
   const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -29,10 +29,11 @@ export async function extractPdfLines(file: File): Promise<string[]> {
           y: item.transform[5],
           width: item.width,
           page: p,
+          size: Math.hypot(item.transform[0], item.transform[1]),
         });
       }
     }
-    return groupTextItemsIntoLines(items);
+    return items;
   } finally {
     await loadingTask.destroy();
   }

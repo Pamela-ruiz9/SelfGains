@@ -1,6 +1,6 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { INBODY_METRIC_KEYS, parseInBodyLines, type InBodyMetricKey } from '../../../lib/inbody';
-import { extractPdfLines } from '../../../lib/pdfText';
+import { INBODY_METRIC_KEYS, parseInBodyItems, type InBodyMetricKey, type InBodyParseResult } from '../../../lib/inbody';
+import { extractPdfItems } from '../../../lib/pdfText';
 import { isLatestMeasurementDate, logMeasurement } from '../../../lib/measurements';
 import { upsertProfile } from '../../../lib/profile';
 import type { Dictionary } from '../../../i18n';
@@ -35,6 +35,8 @@ export default function InBodyImport({
   const [derived, setDerived] = useState<Set<InBodyMetricKey>>(new Set());
   const [foundCount, setFoundCount] = useState(0);
   const [date, setDate] = useState(localTodayStr());
+  const [history, setHistory] = useState<InBodyParseResult['history']>([]);
+  const [importHistory, setImportHistory] = useState(true);
 
   function reset() {
     setPhase('idle');
@@ -54,13 +56,13 @@ export default function InBodyImport({
     }
     setPhase('reading');
     try {
-      const lines = await extractPdfLines(file);
-      if (lines.join('').trim() === '') {
+      const items = await extractPdfItems(file);
+      if (items.every((it) => it.str.trim() === '')) {
         setError(t.noText);
         reset();
         return;
       }
-      const result = parseInBodyLines(lines);
+      const result = parseInBodyItems(items);
       const keys = Object.keys(result.values) as InBodyMetricKey[];
       if (keys.length === 0) {
         setError(t.noMetrics);
@@ -75,6 +77,8 @@ export default function InBodyImport({
       setDerived(new Set(result.derived));
       setFoundCount(keys.length - result.derived.length);
       setDate(result.date ?? localTodayStr());
+      setHistory(result.history);
+      setImportHistory(true);
       setPhase('review');
     } catch (err) {
       console.error('inbody pdf read failed', err);
@@ -112,6 +116,14 @@ export default function InBodyImport({
       // un PDF viejo), el snapshot de Perfil no se toca.
       const isLatest = await isLatestMeasurementDate(date);
       await logMeasurement(parsed, date);
+      // Mediciones anteriores del historial de la hoja: solo se guardan los
+      // valores que trae (peso, músculo, % grasa) en su propia fecha; el
+      // upsert no toca las demás columnas si ese día ya tenía datos.
+      if (importHistory) {
+        for (const h of history) {
+          if (h.date !== date) await logMeasurement(h.values, h.date);
+        }
+      }
       const profileChanges: { weight_kg?: number; height_cm?: number } = {};
       if (parsed.weight_kg !== undefined) profileChanges.weight_kg = parsed.weight_kg;
       if (parsed.height_cm !== undefined) profileChanges.height_cm = parsed.height_cm;
@@ -190,6 +202,31 @@ export default function InBodyImport({
               </label>
             ))}
           </div>
+
+          {history.length > 0 && (
+            <label className="flex items-start gap-3 rounded-control border border-paper-dim/30 p-3">
+              <input
+                type="checkbox"
+                checked={importHistory}
+                onChange={(e) => setImportHistory(e.target.checked)}
+                disabled={busy}
+                className="mt-1"
+              />
+              <span className="flex flex-col gap-1 font-mono text-xs text-paper-dim">
+                <span className="text-paper">
+                  {t.historyTitle.replace('{count}', String(history.length))}
+                </span>
+                {history.map((h) => (
+                  <span key={h.date}>
+                    {h.date}:{' '}
+                    {(Object.keys(h.values) as InBodyMetricKey[])
+                      .map((k) => `${t.metrics[k]} ${h.values[k]}`)
+                      .join(' · ')}
+                  </span>
+                ))}
+              </span>
+            </label>
+          )}
 
           <div className="flex flex-wrap gap-3">
             <button type="submit" disabled={busy} className="btn-brutal">

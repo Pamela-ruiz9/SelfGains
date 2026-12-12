@@ -24,6 +24,9 @@ Diseño: `docs/superpowers/specs/2026-12-12-importar-inbody-pdf-design.md`.
   interceptadas: importar → revisar → guardar (payload correcto, fecha del
   PDF, actualización del perfil) → Progreso muestra las tarjetas y la
   gráfica. PDF sin texto → mensaje de "parece un escaneo".
-- **Pendiente: probar con un PDF InBody real** — no había ninguno disponible.
-  Si alguna métrica no se lee, agregar el renglón real como caso en
-  `tests/inbody.test.mjs` y ajustar las etiquetas en `METRICS`.
+- Probado con un PDF real de InBody 270 (etiquetas dibujadas): 12 métricas
+  + historial correctos. `tests/fixtures-inbody270.mjs` son sus posiciones
+  con valores/nombre/fechas reemplazados (no hay datos reales en el repo).
+- Si llega otra plantilla que no se lee bien: volcar las posiciones de
+  pdf.js (x, y, ancho, tamaño, texto), anonimizarlas como ese fixture y
+  agregar el caso a `tests/inbody.test.mjs`.

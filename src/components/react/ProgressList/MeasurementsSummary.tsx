@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react';
 import type { Measurement } from '../../../types/db';
 import type { Dictionary } from '../../../i18n/es';
-import { bodyFatPercentFor, leanMassKgFor } from '../../../lib/bodyComposition';
+import { bodyFatPercentFor, latestDated, leanMassKgFor } from '../../../lib/bodyComposition';
 import GlowTile from '../Shared/GlowTile';
 import {
   ScaleIcon,
@@ -100,23 +100,37 @@ const FIELD_ICON: Record<DisplayKey, ComponentType<{ className?: string }>> = {
 };
 
 interface Props {
-  latest: Measurement | null;
+  // Todo el historial (cualquier orden): cada tarjeta usa el último valor
+  // registrado de su métrica, no solo la fila más reciente.
+  measurements: Measurement[];
   sex: 'femenino' | 'masculino' | null;
   selected: string | null;
   onSelect: (key: string | null) => void;
   t: Dictionary['progreso']['measurementsSummary'];
 }
 
-export default function MeasurementsSummary({ latest, sex, selected, onSelect, t }: Props) {
-  if (!latest) return null;
-  const available = MEASUREMENT_DISPLAY_FIELDS.filter(({ key }) => latest[key] !== null && latest[key] !== undefined);
+export default function MeasurementsSummary({ measurements, sex, selected, onSelect, t }: Props) {
+  if (measurements.length === 0) return null;
+  const newestDate = measurements.reduce((max, m) => (m.date > max ? m.date : max), measurements[0].date);
+  // Fecha visible solo cuando el valor es más viejo que la última medición.
+  const staleDate = (date: string) => (date < newestDate ? date : undefined);
+
+  const latestByKey = new Map(
+    MEASUREMENT_DISPLAY_FIELDS.map((f) => [f.key, latestDated(measurements, (m) => m[f.key])])
+  );
+  const available = MEASUREMENT_DISPLAY_FIELDS.filter(({ key }) => latestByKey.get(key) !== null);
   const basic = available.filter((f) => f.group === 'basic');
   const inbody = available.filter((f) => f.group === 'inbody');
 
-  const bodyFat = bodyFatPercentFor(latest, sex);
-  const leanMass = leanMassKgFor(latest, sex);
+  const bodyFat = latestDated(measurements, (m) => bodyFatPercentFor(m, sex));
+  const leanMass = latestDated(measurements, (m) => leanMassKgFor(m, sex));
 
   if (available.length === 0 && bodyFat === null) return null;
+
+  const withDate = (sub: string, date: string) => {
+    const d = staleDate(date);
+    return d ? `${sub} · ${d}` : sub;
+  };
 
   let colorIndex = 0;
   const nextColor = () => GLOW_PALETTE[colorIndex++ % GLOW_PALETTE.length];
@@ -124,6 +138,7 @@ export default function MeasurementsSummary({ latest, sex, selected, onSelect, t
 
   const renderField = ({ key, labelKey, unit }: (typeof MEASUREMENT_DISPLAY_FIELDS)[number]) => {
     const Icon = FIELD_ICON[key];
+    const latest = latestByKey.get(key)!;
     return (
       <GlowTile
         key={key}
@@ -132,9 +147,10 @@ export default function MeasurementsSummary({ latest, sex, selected, onSelect, t
         label={t.fields[labelKey]}
         value={
           <>
-            {latest[key]} {unit && <span className="text-sm text-paper-dim">{unit}</span>}
+            {latest.value} {unit && <span className="text-sm text-paper-dim">{unit}</span>}
           </>
         }
+        sub={staleDate(latest.date)}
         selected={selected === key}
         onClick={() => toggle(key)}
       />
@@ -153,10 +169,10 @@ export default function MeasurementsSummary({ latest, sex, selected, onSelect, t
             label={t.fields.bodyFat}
             value={
               <>
-                {bodyFat.value} <span className="text-sm text-paper-dim">%</span>
+                {bodyFat.value.value} <span className="text-sm text-paper-dim">%</span>
               </>
             }
-            sub={bodyFat.measured ? t.fields.measuredSub : t.fields.estimatedSub}
+            sub={withDate(bodyFat.value.measured ? t.fields.measuredSub : t.fields.estimatedSub, bodyFat.date)}
             selected={selected === BODY_FAT_KEY}
             onClick={() => toggle(BODY_FAT_KEY)}
           />
@@ -168,10 +184,10 @@ export default function MeasurementsSummary({ latest, sex, selected, onSelect, t
             label={t.fields.leanMass}
             value={
               <>
-                {leanMass.value} <span className="text-sm text-paper-dim">kg</span>
+                {leanMass.value.value} <span className="text-sm text-paper-dim">kg</span>
               </>
             }
-            sub={leanMass.measured ? t.fields.measuredSub : t.fields.estimatedSub}
+            sub={withDate(leanMass.value.measured ? t.fields.measuredSub : t.fields.estimatedSub, leanMass.date)}
             selected={selected === LEAN_MASS_KEY}
             onClick={() => toggle(LEAN_MASS_KEY)}
           />

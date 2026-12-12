@@ -52,6 +52,38 @@ la fecha real de la medición.
 - Derivados si faltan: masa libre de grasa = peso − masa grasa; % grasa =
   masa grasa / peso; IMC = peso / estatura².
 
+## Plantillas con etiquetas dibujadas (InBody 270)
+
+Probado con un PDF real de un InBody 270: **las etiquetas no son texto**,
+son parte del dibujo de la plantilla; solo los números y algunas unidades
+lo son. Para esas hojas `parseInBodyItems` agrega una lectura por posición
+(`templateValues`), relativa a anclas que sí son texto:
+
+- Tabla de composición: la columna de unidades que empieza en `(L)` →
+  agua, proteína, minerales, masa grasa, peso (en ese orden).
+- Barras: cada escala se reconoce por sus primeros ticks (`55 70 85` peso,
+  `70 80 90` músculo esquelético, `40 60 80` masa grasa, `10.0 15.0 18.5`
+  IMC; la siguiente es % grasa) y el valor es el número justo debajo.
+- Estatura: `150cm` del encabezado. Puntaje: el número de fuente más grande.
+- Cintura-cadera: el valor bajo la mini escala de 2 números; grasa visceral:
+  el siguiente entero de esa columna.
+- El número con `kcal` **no se toma**: según cómo esté configurado el equipo
+  puede ser metabolismo basal o "ingesta calórica recomendada", y sin
+  etiqueta no se distinguen. El metabolismo basal se calcula con la misma
+  fórmula que usa InBody (370 + 21.6 × masa libre de grasa).
+- **Historial de la hoja**: la sección "Historial de Composición Corporal"
+  trae mediciones anteriores (peso, músculo, % grasa) con fechas `aa.mm.dd`.
+  Se ofrecen para importar en su propia fecha (checkbox en la revisión).
+
+## Mediciones viejas y orden
+
+- `measurements` siempre se lee ordenado por fecha y las gráficas ordenan
+  por fecha, así que importar un PDF viejo lo ubica en su lugar.
+- Las tarjetas de Progreso muestran el **último valor registrado de cada
+  métrica** (`latestDated`), no la fila más nueva: una medición manual de
+  solo peso no esconde las métricas del último InBody. Si el valor es más
+  viejo que la última medición, la tarjeta muestra su fecha.
+
 ## Métricas
 
 | Columna | Qué es |

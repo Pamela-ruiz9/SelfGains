@@ -133,3 +133,17 @@ test('leanMassKgFor: usa la masa libre de grasa medida, si no la calcula', () =>
   assert.equal(leanMassKgFor({ ...NAVY_ROW, weight_kg: null }, 'masculino'), null);
   assert.equal(leanMassKgFor(NAVY_ROW, null), null);
 });
+
+import { latestDated } from '../src/lib/bodyComposition.ts';
+
+test('latestDated: último valor no nulo por fecha, aunque la fila más nueva no lo tenga', () => {
+  const rows = [
+    { date: '2026-11-06', weight_kg: 73.4, skeletal_muscle_mass_kg: 22.0 },
+    { date: '2026-09-25', weight_kg: 75.4, skeletal_muscle_mass_kg: 22.4 }, // importado después, más viejo
+    { date: '2026-12-01', weight_kg: 72.9, skeletal_muscle_mass_kg: null }, // manual, solo peso
+  ];
+  assert.deepEqual(latestDated(rows, (r) => r.weight_kg), { value: 72.9, date: '2026-12-01' });
+  assert.deepEqual(latestDated(rows, (r) => r.skeletal_muscle_mass_kg), { value: 22.0, date: '2026-11-06' });
+  assert.equal(latestDated(rows, () => null), null);
+  assert.equal(latestDated([], (r) => r.weight_kg), null);
+});

@@ -208,6 +208,7 @@ export const en: Dictionary = {
       date: 'Scan date',
       invalidDate: 'Pick a valid date.',
       derived: 'calculated',
+      historyTitle: 'Also import the earlier scans from the sheet history ({count})',
       save: 'Save scan',
       saving: 'Saving...',
       saved: 'InBody scan saved. You can see it in Progress → Body measurements.',
