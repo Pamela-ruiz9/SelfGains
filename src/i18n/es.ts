@@ -492,7 +492,8 @@ export const es = {
       stepsToday: 'Pasos hoy',
     },
     sectionGrid: {
-      weightTrendSub: 'vs. hace 4 semanas',
+      weightTrendSub: 'vs. {date}',
+      weightTrendSame: 'Sin cambio',
       measurementsCountSub: 'mediciones registradas',
       noDataYet: 'Sin entrenamientos aún',
       disciplineAllTimeSub: 'tu foco general',

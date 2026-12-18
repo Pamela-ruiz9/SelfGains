@@ -490,7 +490,8 @@ export const en: Dictionary = {
       stepsToday: 'Steps today',
     },
     sectionGrid: {
-      weightTrendSub: 'vs. 4 weeks ago',
+      weightTrendSub: 'vs. {date}',
+      weightTrendSame: 'No change',
       measurementsCountSub: 'measurements logged',
       noDataYet: 'No workouts yet',
       disciplineAllTimeSub: 'your overall focus',

@@ -366,9 +366,12 @@ export interface MeasurementPoint {
 
 // One point per date that has a non-null value for this measurement key,
 // sorted chronologically — mirrors progressForExercise/progressForCardioActivity.
-export function progressForMeasurement(
-  history: { date: string; [key: string]: unknown }[],
-  key: string
+// Genérico sobre la fila (issue #9): acepta `Measurement[]` tal cual, sin
+// exigir una firma de índice `[key: string]`, y `key` tiene que ser una
+// columna real de esa fila.
+export function progressForMeasurement<T extends { date: string }>(
+  history: T[],
+  key: keyof T
 ): MeasurementPoint[] {
   return history
     .filter((m) => typeof m[key] === 'number')
@@ -430,35 +433,81 @@ export function mostRecentPR(
   };
 }
 
-export interface WeightTrend {
-  deltaKg: number; // positivo = subió, negativo = bajó
+// Suma (o resta) días a una fecha civil 'YYYY-MM-DD' con aritmética UTC y
+// devuelve otra fecha civil. Comparar estos strings evita mezclar
+// medianoche UTC (`new Date('YYYY-MM-DD')`) con `setDate` en hora local,
+// que con un cambio de horario de verano en el medio corre el límite una
+// hora (issue #8).
+export function addDaysToDateStr(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(
+    dt.getUTCDate()
+  ).padStart(2, '0')}`;
 }
 
-// Compara el último peso registrado contra el primero con fecha >= 28 días
-// antes — mismo criterio que el badge de tendencia de ProgressChart.tsx,
-// aplicado a `measurements` en vez de a un ejercicio. Null si no hay
-// suficiente historial de peso (0 o 1 medición con peso, o todas caen
-// dentro de la ventana de 4 semanas).
+function daysBetween(from: string, to: string): number {
+  const [y1, m1, d1] = from.split('-').map(Number);
+  const [y2, m2, d2] = to.split('-').map(Number);
+  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86_400_000);
+}
+
+// Primer punto con fecha >= latest − 28 días (límite inclusivo, en fechas
+// civiles). Lo usa el badge de tendencia de ProgressChart.
+export function firstWithinFourWeeks<T extends { date: string }>(sortedAsc: T[]): T | undefined {
+  if (sortedAsc.length === 0) return undefined;
+  const cutoff = addDaysToDateStr(sortedAsc[sortedAsc.length - 1].date, -28);
+  return sortedAsc.find((p) => p.date >= cutoff);
+}
+
+export interface WeightTrend {
+  deltaKg: number; // positivo = subió, negativo = bajó
+  // Fecha de la medición contra la que se compara — la tarjeta la muestra
+  // para que "vs. …" diga exactamente contra qué (issue #2).
+  baselineDate: string;
+}
+
+// Ventana de la línea base, en días antes de la última medición. Se busca
+// el peso de "hace unas 4 semanas": la medición más cercana a 28 días antes,
+// aceptando entre 3 y 6 semanas para que funcione también si la persona se
+// pesa una vez por mes (31 días) y no compare contra hace 4 días.
+const BASELINE_TARGET_DAYS = 28;
+const BASELINE_MIN_DAYS = 21;
+const BASELINE_MAX_DAYS = 42;
+
+// Cambio de peso de la última medición contra la de hace ~4 semanas. Null si
+// no hay una medición en esa ventana, o si `today` se pasa y la última
+// medición tiene más de 4 semanas (una tendencia vieja no es la actual).
 //
-// No asume que `measurements` venga ordenado — lo ordena por fecha
-// ascendente acá mismo, así "el último" y "el primero dentro de la
-// ventana" son siempre correctos sin importar el orden del caller (hoy
-// `getMyMeasurements()` ya devuelve orden ascendente, pero esta función no
-// debe depender de eso).
+// No asume que `measurements` venga ordenado.
 export function weightTrend(
-  measurements: { date: string; weight_kg: number | null }[]
+  measurements: { date: string; weight_kg: number | null }[],
+  today?: string
 ): WeightTrend | null {
   const withWeight = measurements
     .filter((m): m is { date: string; weight_kg: number } => m.weight_kg !== null)
     .sort((a, b) => a.date.localeCompare(b.date));
   if (withWeight.length === 0) return null;
   const latest = withWeight[withWeight.length - 1];
-  const latestDate = new Date(latest.date);
-  const fourWeeksAgo = new Date(latestDate);
-  fourWeeksAgo.setDate(fourWeeksAgo.getDate() - 28);
-  const baseline = withWeight.find((m) => new Date(m.date) >= fourWeeksAgo);
-  if (!baseline || baseline.date === latest.date) return null;
-  return { deltaKg: Math.round((latest.weight_kg - baseline.weight_kg) * 10) / 10 };
+  if (today !== undefined && latest.date < addDaysToDateStr(today, -BASELINE_TARGET_DAYS)) return null;
+
+  let baseline: { date: string; weight_kg: number } | null = null;
+  let bestDistance = Infinity;
+  for (const m of withWeight) {
+    const ago = daysBetween(m.date, latest.date);
+    if (ago < BASELINE_MIN_DAYS || ago > BASELINE_MAX_DAYS) continue;
+    // `<=`: en empate gana la más reciente de las dos (recorrido ascendente).
+    const distance = Math.abs(ago - BASELINE_TARGET_DAYS);
+    if (distance <= bestDistance) {
+      bestDistance = distance;
+      baseline = m;
+    }
+  }
+  if (!baseline) return null;
+  return {
+    deltaKg: Math.round((latest.weight_kg - baseline.weight_kg) * 10) / 10,
+    baselineDate: baseline.date,
+  };
 }
 
 // La disciplina con más sesiones dentro de la lista de resúmenes recibida

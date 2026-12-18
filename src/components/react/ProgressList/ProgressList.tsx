@@ -240,8 +240,7 @@ export default function ProgressList({
   const bodyFatPercent = latestDated(measurements, (m) => bodyFatPercentFor(m, sex)?.value)?.value ?? null;
   const lastWeightKg = latestDated(measurements, (m) => m.weight_kg)?.value ?? null;
 
-  const weightTrendResult = weightTrend(measurements);
-  const weightTrendKg = weightTrendResult?.deltaKg ?? null;
+  const weightTrendResult = weightTrend(measurements, localDateStr());
 
   const sevenDaysAgo = new Date();
   sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
@@ -405,7 +404,9 @@ export default function ProgressList({
       <ProgressSectionGrid
         active={activeSection}
         onSelect={toggleSection}
-        weightTrendKg={weightTrendKg}
+        weightTrend={weightTrendResult}
+        weightUnit={weightUnit}
+        kgToDisplay={kgToDisplay}
         measurementsCount={measurements.length}
         leadingDiscipline={leadingDisciplineInfo}
         mostRecentWorkoutDate={mostRecentWorkoutDate}
