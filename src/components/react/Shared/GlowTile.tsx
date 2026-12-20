@@ -10,10 +10,26 @@ interface GlowTileProps {
   sub?: ReactNode;
   selected?: boolean;
   onClick?: () => void;
+  // Si el tile abre/cierra un panel (grid de secciones de Progreso), pasar
+  // `expanded` + `controls`: se anuncia con aria-expanded/aria-controls en
+  // vez de aria-pressed.
+  expanded?: boolean;
+  controls?: string;
 }
 
-export default function GlowTile({ icon, color, label, value, sub, selected, onClick }: GlowTileProps) {
-  const className = `card-brutal card-brutal-tap relative flex flex-col justify-between gap-2 overflow-hidden text-left transition-colors ${
+export default function GlowTile({
+  icon,
+  color,
+  label,
+  value,
+  sub,
+  selected,
+  onClick,
+  expanded,
+  controls,
+}: GlowTileProps) {
+  // card-brutal-tap (escala al presionar) solo en tiles que son botones.
+  const className = `card-brutal ${onClick ? 'card-brutal-tap' : ''} relative flex flex-col justify-between gap-2 overflow-hidden text-left transition-colors ${
     onClick ? 'hover:border-acid' : ''
   } ${selected ? 'border-acid' : ''}`;
 
@@ -39,7 +55,15 @@ export default function GlowTile({ icon, color, label, value, sub, selected, onC
 
   if (onClick) {
     return (
-      <button type="button" onClick={onClick} className={className}>
+      <button
+        type="button"
+        onClick={onClick}
+        className={className}
+        // El estado seleccionado solo se veía (borde) — ahora también se anuncia.
+        aria-pressed={expanded === undefined ? selected : undefined}
+        aria-expanded={expanded}
+        aria-controls={controls}
+      >
         {content}
       </button>
     );

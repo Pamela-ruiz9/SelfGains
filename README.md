@@ -107,6 +107,9 @@ configuradas en Settings → Secrets and variables → Actions → Variables.
       en `localStorage`. Los nombres e instrucciones de ejercicios/rutinas
       siguen solo en español, pendiente de una ronda futura (detalle en
       `docs/superpowers/specs/2026-09-23-bilingue-es-en-design.md`)
+- [x] Importar resultados InBody desde PDF — se lee en el navegador, con
+      revisión antes de guardar; 13 métricas nuevas de composición corporal
+      en Progreso (detalle en `docs/agents/importar-inbody-pdf-status.md`)
 - [ ] Suite de tests automatizada — toda la verificación hoy es manual vía
       Playwright contra Supabase real (ver
       `docs/agents/notas-de-entorno-y-lecciones.md`)

@@ -61,6 +61,21 @@ export interface Measurement {
   neck_cm: number | null;
   arm_cm: number | null;
   leg_cm: number | null;
+  // Métricas de bioimpedancia (importadas de un PDF InBody). Ver
+  // src/lib/inbody.ts.
+  body_fat_percent: number | null;
+  body_fat_mass_kg: number | null;
+  skeletal_muscle_mass_kg: number | null;
+  fat_free_mass_kg: number | null;
+  total_body_water_l: number | null;
+  protein_kg: number | null;
+  minerals_kg: number | null;
+  bmi: number | null;
+  visceral_fat_level: number | null;
+  bmr_kcal: number | null;
+  waist_hip_ratio: number | null;
+  ecw_tbw_ratio: number | null;
+  inbody_score: number | null;
   created_at: string;
 }
 

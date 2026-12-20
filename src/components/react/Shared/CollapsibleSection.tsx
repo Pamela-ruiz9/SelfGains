@@ -17,13 +17,16 @@ interface CollapsibleSectionProps {
 export default function CollapsibleSection({ title, open, onToggle, badge, children }: CollapsibleSectionProps) {
   const buttonRef = useRef<HTMLButtonElement>(null);
 
-  // Solo dispara cuando `open` pasa a true (no en cada render, no al
-  // cerrar) — así el usuario no tiene que bajar manualmente a ver lo que
-  // acaba de desplegar.
+  // Solo dispara en la transición cerrada → abierta (no al cerrar, y no al
+  // montar una sección que ya arranca abierta, que haría saltar la página
+  // apenas carga) — así el usuario no tiene que bajar manualmente a ver lo
+  // que acaba de desplegar.
+  const wasOpen = useRef(open);
   useEffect(() => {
-    if (open) {
+    if (open && !wasOpen.current) {
       buttonRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
+    wasOpen.current = open;
   }, [open]);
 
   return (
