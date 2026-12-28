@@ -1,4 +1,4 @@
-import type { ComponentType } from 'react';
+import { useEffect, useRef, type ComponentType, type ReactElement, type ReactNode } from 'react';
 import type { Measurement } from '../../../types/db';
 import type { Dictionary } from '../../../i18n/es';
 import { bodyFatPercentFor, latestDated, leanMassKgFor } from '../../../lib/bodyComposition';
@@ -106,10 +106,21 @@ interface Props {
   sex: 'femenino' | 'masculino' | null;
   selected: string | null;
   onSelect: (key: string | null) => void;
+  // Gráfica de la métrica seleccionada: se dibuja dentro de la grilla,
+  // inmediatamente debajo de la fila de la tarjeta elegida, en vez de al
+  // final de todas las tarjetas.
+  chart?: ReactNode;
   t: Dictionary['progreso']['measurementsSummary'];
 }
 
-export default function MeasurementsSummary({ measurements, sex, selected, onSelect, t }: Props) {
+export default function MeasurementsSummary({ measurements, sex, selected, onSelect, chart, t }: Props) {
+  const chartRef = useRef<HTMLDivElement>(null);
+  // Al elegir una tarjeta, asegura que la gráfica quede a la vista (sin
+  // saltar si ya lo está: block 'nearest').
+  useEffect(() => {
+    if (selected !== null) chartRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [selected]);
+
   if (measurements.length === 0) return null;
   const newestDate = measurements.reduce((max, m) => (m.date > max ? m.date : max), measurements[0].date);
   // Fecha visible solo cuando el valor es más viejo que la última medición.
@@ -157,13 +168,12 @@ export default function MeasurementsSummary({ measurements, sex, selected, onSel
     );
   };
 
-  return (
-    <div className="flex flex-col gap-3">
-      <p className="label-brutal text-acid">{t.title}</p>
-      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        {basic.map(renderField)}
-        {bodyFat !== null && (
+  const tiles: ReactElement[] = [
+    ...basic.map(renderField),
+    ...(bodyFat !== null
+      ? [
           <GlowTile
+            key={BODY_FAT_KEY}
             icon={<DropletIcon className="h-5 w-5" />}
             color={nextColor()}
             label={t.fields.bodyFat}
@@ -175,10 +185,13 @@ export default function MeasurementsSummary({ measurements, sex, selected, onSel
             sub={withDate(bodyFat.value.measured ? t.fields.measuredSub : t.fields.estimatedSub, bodyFat.date)}
             selected={selected === BODY_FAT_KEY}
             onClick={() => toggle(BODY_FAT_KEY)}
-          />
-        )}
-        {leanMass !== null && (
+          />,
+        ]
+      : []),
+    ...(leanMass !== null
+      ? [
           <GlowTile
+            key={LEAN_MASS_KEY}
             icon={<MuscleIcon className="h-5 w-5" />}
             color={nextColor()}
             label={t.fields.leanMass}
@@ -190,10 +203,33 @@ export default function MeasurementsSummary({ measurements, sex, selected, onSel
             sub={withDate(leanMass.value.measured ? t.fields.measuredSub : t.fields.estimatedSub, leanMass.date)}
             selected={selected === LEAN_MASS_KEY}
             onClick={() => toggle(LEAN_MASS_KEY)}
-          />
-        )}
-        {inbody.map(renderField)}
-      </div>
+          />,
+        ]
+      : []),
+    ...inbody.map(renderField),
+  ];
+
+  // La gráfica va justo después de la tarjeta seleccionada y ocupa toda la
+  // fila (col-span-full). Como no entra en la fila de la tarjeta, la grilla
+  // la baja a la siguiente; `grid-flow-row-dense` hace que las tarjetas que
+  // siguen rellenen los huecos que quedan a la derecha de la seleccionada.
+  // Resultado, en cualquier ancho: la fila de la tarjeta elegida y debajo,
+  // inmediatamente, su gráfica.
+  const items = tiles.flatMap((tile) =>
+    chart && tile.key === selected
+      ? [
+          tile,
+          <div key="chart" ref={chartRef} className="col-span-full scroll-mt-20 scroll-mb-28 sm:scroll-mb-6">
+            {chart}
+          </div>,
+        ]
+      : [tile]
+  );
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="label-brutal text-acid">{t.title}</p>
+      <div className="grid grid-flow-row-dense gap-3 sm:grid-cols-3 lg:grid-cols-6">{items}</div>
     </div>
   );
 }

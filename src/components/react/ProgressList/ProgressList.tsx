@@ -269,6 +269,34 @@ export default function ProgressList({
             : null;
   const showActivityCard = fitbitConnected;
 
+  // Se pasa a MeasurementsSummary, que la dibuja debajo de la tarjeta elegida.
+  const measurementChart: ReactNode =
+    selectedMeasurement === BODY_FAT_KEY || selectedMeasurement === LEAN_MASS_KEY ? (
+      <MeasurementsChart
+        label={
+          selectedMeasurement === BODY_FAT_KEY
+            ? t.measurementsSummary.fields.bodyFat
+            : t.measurementsSummary.fields.leanMass
+        }
+        unit={selectedMeasurement === BODY_FAT_KEY ? '%' : 'kg'}
+        points={measurements
+          .map((m) => ({
+            date: m.date,
+            value: (selectedMeasurement === BODY_FAT_KEY ? bodyFatPercentFor(m, sex) : leanMassKgFor(m, sex))
+              ?.value ?? null,
+          }))
+          .filter((p): p is { date: string; value: number } => p.value !== null)}
+      />
+    ) : (
+      selectedMeasurementField && (
+        <MeasurementsChart
+          label={t.measurementsSummary.fields[selectedMeasurementField.labelKey]}
+          unit={selectedMeasurementField.unit}
+          points={progressForMeasurement(measurements, selectedMeasurementField.key)}
+        />
+      )
+    );
+
   const panels: Record<SectionKey, ReactNode> = {
     medidas: (
       <>
@@ -277,33 +305,9 @@ export default function ProgressList({
           sex={sex}
           selected={selectedMeasurement}
           onSelect={setSelectedMeasurement}
+          chart={measurementChart}
           t={t.measurementsSummary}
         />
-        {selectedMeasurement === BODY_FAT_KEY || selectedMeasurement === LEAN_MASS_KEY ? (
-          <MeasurementsChart
-            label={
-              selectedMeasurement === BODY_FAT_KEY
-                ? t.measurementsSummary.fields.bodyFat
-                : t.measurementsSummary.fields.leanMass
-            }
-            unit={selectedMeasurement === BODY_FAT_KEY ? '%' : 'kg'}
-            points={measurements
-              .map((m) => ({
-                date: m.date,
-                value: (selectedMeasurement === BODY_FAT_KEY ? bodyFatPercentFor(m, sex) : leanMassKgFor(m, sex))
-                  ?.value ?? null,
-              }))
-              .filter((p): p is { date: string; value: number } => p.value !== null)}
-          />
-        ) : (
-          selectedMeasurementField && (
-            <MeasurementsChart
-              label={t.measurementsSummary.fields[selectedMeasurementField.labelKey]}
-              unit={selectedMeasurementField.unit}
-              points={progressForMeasurement(measurements, selectedMeasurementField.key)}
-            />
-          )
-        )}
       </>
     ),
     disciplina: (
