@@ -10,6 +10,7 @@ import { DISCIPLINES } from '../ActivityPicker/ActivityPicker';
 import MapPicker from '../Shared/MapPicker';
 import Avatar from '../Shared/Avatar';
 import FitbitConnection from './FitbitConnection';
+import InBodyImport from './InBodyImport';
 import type { Profile } from '../../../types/db';
 import type { Dictionary } from '../../../i18n';
 
@@ -673,6 +674,16 @@ export default function ProfileForm({
           {saving ? t.saving : t.save}
         </button>
       </form>
+
+      <InBodyImport
+        t={t.inbody}
+        onProfileUpdated={(changes) =>
+          setMeasurements((prev) => ({
+            ...prev,
+            ...Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, String(v)])),
+          }))
+        }
+      />
 
       <button
         type="button"

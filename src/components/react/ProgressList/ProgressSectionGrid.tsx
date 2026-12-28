@@ -2,7 +2,11 @@ import type { ReactNode } from 'react';
 import GlowTile from '../Shared/GlowTile';
 import { ScaleIcon, LayersIcon, CalendarIcon, PulseIcon, GLOW_PALETTE } from '../../../lib/progressIcons';
 import { localDateStr, localYesterdayStr } from '../../../lib/weekdays';
+import type { WeightTrend } from '../../../lib/prs';
+import type { WeightUnit } from '../../../lib/weightUnit';
 import type { Dictionary } from '../../../i18n/es';
+
+const PANEL_ID = 'progress-section-panel';
 
 export type SectionKey = 'medidas' | 'disciplina' | 'entrenamientos' | 'actividad';
 
@@ -20,7 +24,9 @@ export interface ActivityPreview {
 interface Props {
   active: SectionKey | null;
   onSelect: (section: SectionKey) => void;
-  weightTrendKg: number | null;
+  weightTrend: WeightTrend | null;
+  weightUnit: WeightUnit;
+  kgToDisplay: (kg: number, unit: WeightUnit) => number;
   measurementsCount: number;
   leadingDiscipline: LeadingDisciplineInfo | null;
   mostRecentWorkoutDate: string | null;
@@ -37,7 +43,9 @@ interface Props {
 export default function ProgressSectionGrid({
   active,
   onSelect,
-  weightTrendKg,
+  weightTrend,
+  weightUnit,
+  kgToDisplay,
   measurementsCount,
   leadingDiscipline,
   mostRecentWorkoutDate,
@@ -52,11 +60,18 @@ export default function ProgressSectionGrid({
 }: Props) {
   const labelByDiscipline: Record<string, string> = disciplinesT;
 
+  // El delta se convierte a la unidad elegida (issue #1) y se decide la
+  // flecha sobre el valor ya redondeado que se muestra: un cambio que se ve
+  // como 0 es "sin cambio", no "▲ 0" (issue #3).
+  const trendDisplay = weightTrend !== null ? kgToDisplay(weightTrend.deltaKg, weightUnit) : null;
   const measurementsValue =
-    weightTrendKg !== null
-      ? `${weightTrendKg >= 0 ? '▲' : '▼'} ${Math.abs(weightTrendKg)} kg`
-      : String(measurementsCount);
-  const measurementsSub = weightTrendKg !== null ? t.weightTrendSub : t.measurementsCountSub;
+    trendDisplay === null
+      ? String(measurementsCount)
+      : trendDisplay === 0
+        ? t.weightTrendSame
+        : `${trendDisplay > 0 ? '▲' : '▼'} ${Math.abs(trendDisplay)} ${weightUnit}`;
+  const measurementsSub =
+    weightTrend !== null ? t.weightTrendSub.replace('{date}', weightTrend.baselineDate) : t.measurementsCountSub;
 
   const disciplineValue = leadingDiscipline
     ? labelByDiscipline[leadingDiscipline.discipline] ?? leadingDiscipline.discipline
@@ -144,11 +159,17 @@ export default function ProgressSectionGrid({
               sub={card.sub}
               selected={active === card.key}
               onClick={() => onSelect(card.key)}
+              expanded={active === card.key}
+              controls={active === card.key ? PANEL_ID : undefined}
             />
           </div>
         ))}
       </div>
-      {active !== null && <div className="flex flex-col gap-6">{panels[active]}</div>}
+      {active !== null && (
+        <div id={PANEL_ID} className="flex flex-col gap-6">
+          {panels[active]}
+        </div>
+      )}
     </div>
   );
 }

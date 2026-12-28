@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Area,
   Bar,
@@ -12,6 +12,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { ProgressPoint } from '../../../lib/prs';
+import { firstWithinFourWeeks } from '../../../lib/prs';
 import { getWeightUnit, kgToDisplay } from '../../../lib/weightUnit';
 import type { Dictionary } from '../../../i18n/es';
 
@@ -68,9 +69,28 @@ export default function ProgressChart({ exerciseId, points, exercises, onSelectE
   const [showInfo, setShowInfo] = useState(false);
   const exerciseName = exercises.find((e) => e.id === exerciseId)?.name ?? exerciseId;
 
+  const infoButtonRef = useRef<HTMLButtonElement>(null);
+
   useEffect(() => {
     setShowInfo(false);
   }, [exerciseId]);
+
+  // Abierto con un tap (mobile), se cierra tocando fuera o con Escape.
+  useEffect(() => {
+    if (!showInfo) return;
+    function onPointerDown(e: PointerEvent) {
+      if (!infoButtonRef.current?.contains(e.target as Node)) setShowInfo(false);
+    }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') setShowInfo(false);
+    }
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showInfo]);
 
   const displayPoints = useMemo(
     () =>
@@ -91,10 +111,8 @@ export default function ProgressChart({ exerciseId, points, exercises, onSelectE
   const trend = useMemo(() => {
     if (displayPoints.length === 0) return null;
     const latest = displayPoints[displayPoints.length - 1];
-    const latestDate = new Date(latest.date);
-    const fourWeeksAgo = new Date(latestDate);
-    fourWeeksAgo.setDate(fourWeeksAgo.getDate() - 28);
-    const baseline = displayPoints.find((p) => new Date(p.date) >= fourWeeksAgo);
+    // Fechas civiles como strings: sin mezclar UTC y hora local (issue #8).
+    const baseline = firstWithinFourWeeks(displayPoints);
     if (!baseline || baseline.date === latest.date || baseline[metric] === 0) return null;
     const percent = Math.round(((latest[metric] - baseline[metric]) / baseline[metric]) * 1000) / 10;
     return percent;
@@ -123,22 +141,28 @@ export default function ProgressChart({ exerciseId, points, exercises, onSelectE
         <div className="mb-1 flex items-center gap-2">
           <p className="font-display text-2xl text-paper">{exerciseName}</p>
           <button
+            ref={infoButtonRef}
             type="button"
             onClick={() => setShowInfo((v) => !v)}
             aria-label={t.infoButtonLabel}
             aria-expanded={showInfo}
+            aria-describedby="progress-chart-info"
             className="group relative flex h-5 w-5 items-center justify-center rounded-full border border-paper-dim/60 text-xs text-paper-dim"
           >
             i
             {/* Tap toggles showInfo; hover/focus keep working via the CSS-only
                 group-hover/group-focus-within variants layered alongside it. */}
-            <div
-              className={`pointer-events-none absolute left-0 top-6 z-10 w-60 rounded-control border border-paper-dim/40 bg-surface p-3 text-xs text-paper-dim shadow-lg transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 ${
+            {/* <span className="block">, no <div>: un <button> solo admite
+                phrasing content. */}
+            <span
+              id="progress-chart-info"
+              role="tooltip"
+              className={`pointer-events-none absolute left-0 top-6 z-10 block w-60 rounded-control border border-paper-dim/40 bg-surface p-3 text-xs text-paper-dim shadow-lg transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 ${
                 showInfo ? 'opacity-100' : 'opacity-0'
               }`}
             >
               {infoText}
-            </div>
+            </span>
           </button>
           {trend !== null && (
             <span className="ml-auto rounded-control border border-acid px-2 py-0.5 font-mono text-xs text-acid">

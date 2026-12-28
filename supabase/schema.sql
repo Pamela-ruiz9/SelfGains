@@ -576,3 +576,26 @@ create policy "Users can disconnect their own account" on fitbit_connections
 -- da a `authenticated` por defecto.
 revoke select, insert, update on fitbit_connections from authenticated;
 grant select (user_id, fitbit_user_id, scope, connected_at) on fitbit_connections to authenticated;
+
+-- Importar hojas de resultados InBody en PDF
+-- (docs/superpowers/specs/2026-12-12-importar-inbody-pdf-design.md).
+-- Métricas de bioimpedancia medidas, no estimadas: cuando `body_fat_percent`
+-- existe tiene prioridad sobre la estimación Navy por circunferencias.
+-- Todas opcionales — una medición manual del mismo día y una importación se
+-- combinan en la misma fila (el upsert por (user_id, date) solo pisa las
+-- columnas que manda). Las políticas de RLS de `measurements` ya cubren
+-- estas columnas nuevas.
+alter table measurements
+  add column body_fat_percent numeric,
+  add column body_fat_mass_kg numeric,
+  add column skeletal_muscle_mass_kg numeric,
+  add column fat_free_mass_kg numeric,
+  add column total_body_water_l numeric,
+  add column protein_kg numeric,
+  add column minerals_kg numeric,
+  add column bmi numeric,
+  add column visceral_fat_level numeric,
+  add column bmr_kcal numeric,
+  add column waist_hip_ratio numeric,
+  add column ecw_tbw_ratio numeric,
+  add column inbody_score numeric;

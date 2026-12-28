@@ -3,7 +3,7 @@ import { supabase } from '../../../lib/supabase';
 import { getWorkoutsForCurrentUser, getSetsForWorkout, getSessionsForWorkout } from '../../../lib/workouts';
 import { getMyMeasurements } from '../../../lib/measurements';
 import { getMyProfile } from '../../../lib/profile';
-import { estimateBodyFatPercent } from '../../../lib/bodyComposition';
+import { bodyFatPercentFor, latestDated, leanMassKgFor } from '../../../lib/bodyComposition';
 import {
   calculatePRs,
   groupPRsByMuscle,
@@ -27,7 +27,7 @@ import type { ActivityOption } from '../ActivityPicker/ActivityPicker';
 import type { Measurement } from '../../../types/db';
 import DisciplineSummary from './DisciplineSummary';
 import FitbitActivitySummary, { formatMinutes } from './FitbitActivitySummary';
-import MeasurementsSummary, { MEASUREMENT_DISPLAY_FIELDS } from './MeasurementsSummary';
+import MeasurementsSummary, { BODY_FAT_KEY, LEAN_MASS_KEY, MEASUREMENT_DISPLAY_FIELDS } from './MeasurementsSummary';
 import MeasurementsChart from './MeasurementsChart';
 import PRGrid from './PRGrid';
 import ProgressChart from './ProgressChart';
@@ -174,7 +174,6 @@ export default function ProgressList({
     : [];
   const cardioGroupsForSelected = groupCardioPRsByDiscipline(cardioPrsForSelected, activities);
 
-  const latestMeasurement = measurements.length > 0 ? measurements[measurements.length - 1] : null;
 
   useEffect(() => {
     if (selectedExerciseId === null && muscleGroups.length > 0) {
@@ -235,16 +234,13 @@ export default function ProgressList({
     kgToDisplay
   );
   const disciplineCount = disciplineSummaries.length;
-  const bodyFatPercent = estimateBodyFatPercent({
-    sex,
-    neckCm: latestMeasurement?.neck_cm ?? null,
-    waistCm: latestMeasurement?.waist_cm ?? null,
-    hipCm: latestMeasurement?.hip_cm ?? null,
-    heightCm: latestMeasurement?.height_cm ?? null,
-  });
+  // Último valor registrado de cada métrica (no solo de la fila más nueva:
+  // una medición manual de solo peso no debe esconder el % de grasa del
+  // último InBody).
+  const bodyFatPercent = latestDated(measurements, (m) => bodyFatPercentFor(m, sex)?.value)?.value ?? null;
+  const lastWeightKg = latestDated(measurements, (m) => m.weight_kg)?.value ?? null;
 
-  const weightTrendResult = weightTrend(measurements);
-  const weightTrendKg = weightTrendResult?.deltaKg ?? null;
+  const weightTrendResult = weightTrend(measurements, localDateStr());
 
   const sevenDaysAgo = new Date();
   sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
@@ -277,26 +273,25 @@ export default function ProgressList({
     medidas: (
       <>
         <MeasurementsSummary
-          latest={latestMeasurement}
+          measurements={measurements}
           sex={sex}
           selected={selectedMeasurement}
           onSelect={setSelectedMeasurement}
           t={t.measurementsSummary}
         />
-        {selectedMeasurement === 'body_fat_percent' ? (
+        {selectedMeasurement === BODY_FAT_KEY || selectedMeasurement === LEAN_MASS_KEY ? (
           <MeasurementsChart
-            label={t.measurementsSummary.fields.bodyFat}
-            unit="%"
+            label={
+              selectedMeasurement === BODY_FAT_KEY
+                ? t.measurementsSummary.fields.bodyFat
+                : t.measurementsSummary.fields.leanMass
+            }
+            unit={selectedMeasurement === BODY_FAT_KEY ? '%' : 'kg'}
             points={measurements
               .map((m) => ({
                 date: m.date,
-                value: estimateBodyFatPercent({
-                  sex,
-                  neckCm: m.neck_cm,
-                  waistCm: m.waist_cm,
-                  hipCm: m.hip_cm,
-                  heightCm: m.height_cm,
-                }),
+                value: (selectedMeasurement === BODY_FAT_KEY ? bodyFatPercentFor(m, sex) : leanMassKgFor(m, sex))
+                  ?.value ?? null,
               }))
               .filter((p): p is { date: string; value: number } => p.value !== null)}
           />
@@ -396,7 +391,7 @@ export default function ProgressList({
       <ProgressSummaryStrip
         daysTrained={adherence.daysTrained}
         daysElapsed={adherence.daysElapsed}
-        lastWeightKg={latestMeasurement?.weight_kg ?? null}
+        lastWeightKg={lastWeightKg}
         weightUnit={weightUnit}
         kgToDisplay={kgToDisplay}
         recentPRLabel={recentPR ? `${recentPR.label} — ${recentPR.display}` : null}
@@ -409,7 +404,9 @@ export default function ProgressList({
       <ProgressSectionGrid
         active={activeSection}
         onSelect={toggleSection}
-        weightTrendKg={weightTrendKg}
+        weightTrend={weightTrendResult}
+        weightUnit={weightUnit}
+        kgToDisplay={kgToDisplay}
         measurementsCount={measurements.length}
         leadingDiscipline={leadingDisciplineInfo}
         mostRecentWorkoutDate={mostRecentWorkoutDate}

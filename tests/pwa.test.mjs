@@ -84,3 +84,10 @@ test('el CI corre npm test después de npm ci y antes del build', () => {
   assert.ok(ci >= 0 && build >= 0, 'faltan npm ci / npm run build');
   assert.ok(test_ > ci && test_ < build, `npm test debe ir entre npm ci y npm run build (orden: ${runs.join(' → ')})`);
 });
+
+test('el CI chequea tipos antes del build (astro build no los verifica)', () => {
+  const wf = yaml.load(read('.github/workflows/deploy.yml'));
+  const runs = wf.jobs.build.steps.map((s) => s.run).filter(Boolean);
+  const typecheck = runs.indexOf('npm run typecheck');
+  assert.ok(typecheck > runs.indexOf('npm ci') && typecheck < runs.indexOf('npm run build'));
+});
